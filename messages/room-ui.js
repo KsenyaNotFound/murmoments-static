@@ -43,6 +43,9 @@ main{display:flex;min-height:0;flex:1}
 .person strong{max-width:100%;font-size:14px}
 .dot{width:32px;height:32px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff9,transparent 45%),hsl(var(--h) 65% 64%);border:3px solid var(--surface);box-shadow:0 0 0 5px hsl(var(--h) 60% 65% / .16);margin:8px}
 .mine .dot{outline:2px solid var(--accent);outline-offset:3px}
+ .stack{display:flex;flex-direction:column;align-items:center;width:100%;gap:10px;overflow:auto;max-height:36dvh;padding:6px 2px 9px;scrollbar-width:thin}
+.stack:empty{display:none}
+.stack .speech{flex:none;transition:opacity .5s linear}
 .speech,.typing{position:relative;padding:10px 14px;border-radius:18px;max-width:100%;background:var(--surface);box-shadow:var(--shadow);white-space:pre-wrap;animation:appear .2s ease-out}
 .typing{padding:9px 12px}
 .typing span{display:flex;width:30px;justify-content:space-around;animation:ellipsis 1.4s steps(1,end) infinite}
@@ -130,16 +133,28 @@ const script=String.raw`(()=>{
     const typing=el('div',undefined,'typing'),dots=el('span');
     typing.setAttribute('role','img');typing.setAttribute('aria-label','Набор сообщения');
     dots.append(el('i'),el('i'),el('i'));typing.append(dots);
-    box.append(typing,dot,label,tag);sky.append(box);
-    n={box,label,tag,typing};nodes.set(p.id,n);
+    const stack=el('div',undefined,'stack');
+    box.append(stack,typing,dot,label,tag);sky.append(box);
+    n={box,label,tag,typing,stack,bubbles:new Map()};nodes.set(p.id,n);
    }
    n.label.textContent=p.name+(p.id===state.me?' · вы':'');
    n.tag.textContent='@'+p.handle;
    n.typing.hidden=!(p.id===state.me?lastInput:p.typingUntil>now);
-   const msg=items.findLast(m=>m.id===p.id&&m.created+10000>now);
-   if(n.seq!==msg?.seq){
-    n.bubble?.remove();n.seq=msg?.seq;
-    if(msg){n.bubble=el('p',msg.text,'speech');n.box.prepend(n.bubble)}
+   const recent=items.filter(m=>m.id===p.id&&m.created+30000>now);
+   for(const [seq,bubble] of n.bubbles){
+    if(recent.some(m=>m.seq===seq))continue;
+    bubble.remove();n.bubbles.delete(seq);
+   }
+   for(const msg of recent){
+    let bubble=n.bubbles.get(msg.seq);
+    if(!bubble){
+     bubble=el('p',msg.text,'speech');
+     n.bubbles.set(msg.seq,bubble);
+     n.stack.append(bubble);
+     n.stack.scrollTop=n.stack.scrollHeight;
+    }
+    const remaining=msg.created+30000-now;
+    bubble.style.opacity=Math.min(1,remaining/3000);
    }
   }
   const key=items.map(m=>m.seq).join(',');
