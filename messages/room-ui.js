@@ -43,8 +43,18 @@ main{display:flex;min-height:0;flex:1}
 .person strong{max-width:100%;font-size:14px}
 .dot{width:32px;height:32px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff9,transparent 45%),hsl(var(--h) 65% 64%);border:3px solid var(--surface);box-shadow:0 0 0 5px hsl(var(--h) 60% 65% / .16);margin:8px}
 .mine .dot{outline:2px solid var(--accent);outline-offset:3px}
-.speech{position:relative;padding:10px 14px;border-radius:18px;max-width:100%;background:var(--surface);box-shadow:var(--shadow);white-space:pre-wrap;animation:appear .2s ease-out}
-.speech:after{content:'';position:absolute;bottom:-6px;left:calc(50% - 7px);border:7px solid transparent;border-top-color:var(--surface);border-bottom:0}
+.speech,.typing{position:relative;padding:10px 14px;border-radius:18px;max-width:100%;background:var(--surface);box-shadow:var(--shadow);white-space:pre-wrap;animation:appear .2s ease-out}
+.typing{padding:9px 12px}
+.typing span{display:flex;width:30px;justify-content:space-around;animation:ellipsis 1.4s steps(1,end) infinite}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+@keyframes ellipsis{
+ 0%,100%{clip-path:inset(0 66.67% 0 0)}
+ 25%{clip-path:inset(0 33.33% 0 0)}
+ 50%{clip-path:inset(0)}
+ 75%{clip-path:inset(0 100% 0 0)}
+}
+@media(prefers-reduced-motion:reduce){.typing span{animation:none}}
+.speech:after,.typing:after{content:'';position:absolute;bottom:-6px;left:calc(50% - 7px);border:7px solid transparent;border-top-color:var(--surface);border-bottom:0}
 @keyframes appear{from{transform:translateY(5px);opacity:0}}
 aside{width:clamp(290px,28vw,420px);border-left:1px solid var(--border);display:flex;flex-direction:column}
 .bar{padding:16px 20px;justify-content:space-between}
@@ -73,6 +83,22 @@ const script=String.raw`(()=>{
  const sky=$('sky'),log=$('log'),chat=$('chat'),toggle=$('toggle'),input=$('text');
  const nodes=new Map();
  let state=null,offset=0,busy=false,sending=false,revision=0,lastLog=null;
+ let lastInput=0,idle;
+ function signal(typing){
+  fetch('/api/room/presence',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({typing}),keepalive:true}).catch(()=>{});
+ }
+ function stopTyping(){
+  clearTimeout(idle);
+  if(!lastInput)return;
+  lastInput=0;signal(false);render();
+ }
+ input.oninput=()=>{
+  if(!input.value.trim())return stopTyping();
+  if(Date.now()-lastInput>=1800){lastInput=Date.now();signal(true);render()}
+  clearTimeout(idle);idle=setTimeout(stopTyping,3500);
+ };
+ window.addEventListener('pagehide',stopTyping);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTyping()});
  function el(tag,text,cls){
   const node=document.createElement(tag);
   if(text!==undefined)node.textContent=text;
@@ -101,11 +127,15 @@ const script=String.raw`(()=>{
     const dot=el('div',undefined,'dot');
     dot.style.setProperty('--h',parseInt(p.id.slice(0,6),16)%360);
     const label=el('strong'),tag=el('small');
-    box.append(dot,label,tag);sky.append(box);
-    n={box,label,tag};nodes.set(p.id,n);
+    const typing=el('div',undefined,'typing'),dots=el('span');
+    typing.setAttribute('role','img');typing.setAttribute('aria-label','Набор сообщения');
+    dots.append(el('i'),el('i'),el('i'));typing.append(dots);
+    box.append(typing,dot,label,tag);sky.append(box);
+    n={box,label,tag,typing};nodes.set(p.id,n);
    }
    n.label.textContent=p.name+(p.id===state.me?' · вы':'');
    n.tag.textContent='@'+p.handle;
+   n.typing.hidden=!(p.id===state.me?lastInput:p.typingUntil>now);
    const msg=items.findLast(m=>m.id===p.id&&m.created+10000>now);
    if(n.seq!==msg?.seq){
     n.bubble?.remove();n.seq=msg?.seq;
@@ -147,12 +177,13 @@ const script=String.raw`(()=>{
   e.preventDefault();
   const text=input.value.trim();
   if(!text||sending)return;
+  stopTyping();
   sending=true;$('submit').disabled=true;$('notice').textContent='';
   try{await update(text)}finally{sending=false;$('submit').disabled=false;input.focus()}
  };
  document.addEventListener('visibilitychange',()=>{render();update()});
  setInterval(render,500);
- setInterval(()=>update(),3500);
+ setInterval(()=>update(),2000);
  update();
 })();`;
 
