@@ -43,7 +43,7 @@ main{display:flex;min-height:0;flex:1}
 .person strong{max-width:100%;font-size:14px}
 .dot{width:32px;height:32px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff9,transparent 45%),hsl(var(--h) 65% 64%);border:3px solid var(--surface);box-shadow:0 0 0 5px hsl(var(--h) 60% 65% / .16);margin:8px}
 .mine .dot{outline:2px solid var(--accent);outline-offset:3px}
- .stack{display:flex;flex-direction:column;align-items:center;width:100%;gap:10px;overflow:auto;max-height:36dvh;padding:6px 2px 9px;scrollbar-width:thin}
+.stack{position:relative;display:flex;justify-content:flex-end;flex-direction:column;align-items:center;width:100%;gap:10px;overflow:clip;max-height:36dvh;padding:6px 2px 9px}
 .stack:empty{display:none}
 .stack .speech{flex:none;transition:opacity .5s linear}
 .speech,.typing{position:relative;padding:10px 14px;border-radius:18px;max-width:100%;background:var(--surface);box-shadow:var(--shadow);white-space:pre-wrap;animation:appear .2s ease-out}
@@ -151,10 +151,15 @@ const script=String.raw`(()=>{
      bubble=el('p',msg.text,'speech');
      n.bubbles.set(msg.seq,bubble);
      n.stack.append(bubble);
-     n.stack.scrollTop=n.stack.scrollHeight;
     }
     const remaining=msg.created+30000-now;
     bubble.style.opacity=Math.min(1,remaining/3000);
+   }
+  }
+  // Keep the newest bubbles at the bottom and hide any that cross the top edge.
+  for(const n of nodes.values()){
+   for(const bubble of n.bubbles.values()){
+    bubble.style.visibility=bubble.offsetTop<0?'hidden':'visible';
    }
   }
   const key=items.map(m=>m.seq).join(',');
@@ -197,6 +202,7 @@ const script=String.raw`(()=>{
   try{await update(text)}finally{sending=false;$('submit').disabled=false;input.focus()}
  };
  document.addEventListener('visibilitychange',()=>{render();update()});
+ window.addEventListener('resize',render);
  setInterval(render,500);
  setInterval(()=>update(),2000);
  update();
