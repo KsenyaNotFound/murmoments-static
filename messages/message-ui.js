@@ -1,3 +1,4 @@
+import {presenceScript} from './room-ui.js';
 import {mentionScript} from './mention-ui.js';
 import {themeBootstrap,themeCss} from './theme.js';
 export const messageLink='<a id="dmToggle" href="/messages">✉ Личные сообщения <span id="dmCount"></span></a>';
@@ -26,6 +27,7 @@ const messageMarkup=`
  <aside>
   <div class="dm-top"><a href="/" aria-label="На главную">←</a>Сообщения<a href="/friends">Друзья</a></div>
   <input id="dmSearch" type="search" placeholder="Поиск по диалогам" aria-label="Поиск по диалогам">
+  <a href="/room" style="align-self:center;margin-bottom:10px">☁ Общая комната</a>
   <button id="dmNewGroup" type="button">＋ Новая беседа</button>
   <div id="dmContacts"></div>
  </aside>
@@ -241,4 +243,4 @@ export const messagePage=`<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Сообщения · Мурмоменты</title><script>${themeBootstrap}</script>
 <style>${themeCss}${mediaCss}${chatCss}</style></head>
-<body>${messageMarkup}<script>${messageScript}</script></body></html>`;
+<body>${messageMarkup}<script>${presenceScript}</script><script>${messageScript}</script></body></html>`;
