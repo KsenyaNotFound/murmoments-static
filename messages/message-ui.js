@@ -26,14 +26,31 @@ const messageMarkup=`
  <aside>
   <div class="dm-top"><a href="/" aria-label="На главную">←</a>Сообщения<a href="/friends">Друзья</a></div>
   <input id="dmSearch" type="search" placeholder="Поиск по диалогам" aria-label="Поиск по диалогам">
+  <button id="dmNewGroup" type="button">＋ Новая беседа</button>
   <div id="dmContacts"></div>
  </aside>
  <article>
-  <div class="dm-top"><button id="dmBack" aria-label="К диалогам" hidden>←</button><a id="dmTitle">Личные сообщения</a></div>
+  <div class="dm-top"><button id="dmBack" aria-label="К диалогам" hidden>←</button><a id="dmTitle">Личные сообщения</a><button id="dmMembers" hidden>Участники</button></div>
   <div id="dmEmpty"><strong>✉</strong>Выбери диалог, чтобы начать общение</div>
   <section id="dmConversation" hidden><button id="dmOlder" type="button" hidden>Показать ранние сообщения</button><div id="dmMessages" aria-live="polite"></div><p id="dmTyping" role="status" aria-live="polite" hidden></p><form id="dmForm"><div id="dmEditContext" hidden><span>Редактирование сообщения</span><button id="dmCancelEdit" type="button">Отменить</button></div><label for="dmText">Сообщение другу · Enter — отправить, Shift+Enter — новая строка</label><textarea id="dmText" maxlength="2000" rows="1" placeholder="Сообщение…"></textarea><label id="dmAttachLabel"><span title="Прикрепить фото до 5 МБ">＋</span><input id="dmImage" aria-label="Фото до 5 МБ" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label><button id="dmClearImage" type="button" hidden>Убрать фото</button><button id="dmSend" type="submit">Отправить</button></form></section>
  </article>
  <p id="dmError" role="alert"></p>
+ <dialog id="groupDialog" aria-labelledby="groupHeading">
+  <form id="groupForm">
+   <h2 id="groupHeading">Новая беседа</h2>
+   <label>Название<input id="groupName" maxlength="60" required placeholder="Например, Котики"></label>
+   <small>Выбери от 2 до 19 друзей. Все участники увидят друг друга и сообщения беседы.</small>
+   <div id="groupFriends" class="people"></div>
+   <p id="groupError" role="alert"></p>
+   <footer><button type="button" id="groupCancel">Отмена</button><button id="groupCreate">Создать</button></footer>
+  </form>
+ </dialog>
+ <dialog id="memberDialog" aria-labelledby="memberHeading">
+  <h2 id="memberHeading">Участники</h2>
+  <div id="memberList" class="people"></div>
+  <p id="leaveError" role="alert"></p>
+  <footer><button id="groupLeave">Выйти из беседы</button><button id="memberClose">Закрыть</button></footer>
+ </dialog>
 </main>`;
 const mediaCss=`#dmPanel .dm-photo{max-width:100%;max-height:180px;border-radius:10px;cursor:zoom-in}#dmImage{max-width:100%;font-size:11px}#dmViewer{position:fixed;inset:0;z-index:10000;background:#000d;display:flex;align-items:center;justify-content:center}#dmViewer img{max-width:96vw;max-height:92dvh;object-fit:contain}#dmViewer button{position:absolute;right:16px;top:16px;font-size:24px;cursor:pointer}`;
 export const messageScript=String.raw`(()=>{
@@ -49,9 +66,62 @@ function showChat(peer){
  if(typeof history!=='undefined')history.replaceState(null,'',peer?'/messages?chat='+peer.id:'/messages');
  contacts();
 }
+$('#dmNewGroup').onclick=()=>{
+ const friends=peers.filter(p=>!p.group);
+ const list=$('#groupFriends');
+ list.replaceChildren();
+ $('#groupForm').reset();
+ $('#groupError').textContent='';
+ for(const friend of friends){
+  const row=el('label'),check=el('input');
+  check.type='checkbox';check.name='members';check.value=friend.id;
+  row.append(check,el('span',friend.name+' @'+friend.handle));
+  list.append(row);
+ }
+ if(friends.length<2){
+  const link=el('a','Добавь хотя бы двух друзей');link.href='/friends';list.append(link);
+ }
+ $('#groupCreate').disabled=friends.length<2;
+ $('#groupDialog').showModal();
+};
+$('#groupCancel').onclick=()=>$('#groupDialog').close();
+$('#groupForm').onsubmit=async e=>{
+ e.preventDefault();
+ const members=new FormData(e.target).getAll('members'),name=$('#groupName').value.trim();
+ if(!name||members.length<2||members.length>19){
+  $('#groupError').textContent='Укажи название и выбери от 2 до 19 друзей';return;
+ }
+ $('#groupCreate').disabled=true;
+ try{
+  const {peer}=await api('/api/messages/groups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,members})});
+  $('#groupDialog').close();$('#dmSearch').value='';
+  peers.unshift(peer);select(peer);overview();
+ }catch(err){$('#groupError').textContent=err.message}
+ finally{$('#groupCreate').disabled=false}
+};
+$('#dmMembers').onclick=()=>{
+ if(!active?.members)return;
+ const list=$('#memberList');list.replaceChildren();
+ for(const m of active.members){
+  const link=el('a',m.name);link.href='/people/'+m.id;list.append(link);
+ }
+ $('#leaveError').textContent='';$('#memberDialog').showModal();
+};
+$('#memberClose').onclick=()=>$('#memberDialog').close();
+$('#groupLeave').onclick=async()=>{
+ if(!active?.group||!confirm('Выйти из беседы? Доступ к переписке пропадёт.'))return;
+ const id=active.id;
+ try{
+  await api('/api/messages/'+id+'/leave',{method:'POST'});
+  $('#memberDialog').close();peers=peers.filter(p=>p.id!==id);
+  if(active?.id===id)$('#dmBack').onclick();
+  drafts.delete(id);
+ }catch(err){$('#leaveError').textContent=err.message}
+};
 $('#dmSearch').oninput=contacts;
 const avatars=new Map();
 function contactAvatar(peer){
+ if(peer.group)return el('span','☁');
  const circle=el('span',Array.from(peer.name)[0]||'♡');
  if(!peer.avatarUrl)return circle;
  let image=avatars.get(peer.id);
@@ -68,16 +138,16 @@ function contactAvatar(peer){
 }
 function contacts(){const list=$('#dmContacts');list.replaceChildren();if(!peers.length)list.append(el('p','Добавь человека в друзья, чтобы начать переписку ♡'));const query=$('#dmSearch').value.trim().toLowerCase();
 for(const p of peers){
- if(!(p.name+' @'+p.handle).toLowerCase().includes(query))continue;
+ if(!(p.name+' @'+(p.handle||'')).toLowerCase().includes(query))continue;
  const b=el('button');
  b.setAttribute('aria-current',String(p.id===active?.id));
- b.append(contactAvatar(p));b.type='button';b.append(el('strong',p.name+(p.unread?' · '+p.unread:'')),el('small',p.lastText||'@'+p.handle));b.onclick=()=>{if(active?.id!==p.id)select(p)};list.append(b)}
+ b.append(contactAvatar(p));b.type='button';b.append(el('strong',p.name+(p.unread?' · '+p.unread:'')),el('small',p.lastText||(p.group?'Новая беседа':'@'+p.handle)));b.onclick=()=>{if(active?.id!==p.id)select(p)};list.append(b)}
  if(peers.length&&!list.children.length)list.append(el('p','Диалоги не найдены'));
 }
-async function overview(){if(overviewBusy)return;overviewBusy=true;try{const d=await api('/api/messages');peers=d.peers||[];contacts();if(!requested&&typeof location!=='undefined'){requested=true;const id=new URL(location.href).searchParams.get('chat');if(id){const p=peers.find(p=>p.id===id);if(p)select(p);else $('#dmError').textContent='Написать можно только подтверждённому другу.'}}}catch(e){if(!panel.hidden)$('#dmError').textContent=e.message}finally{overviewBusy=false}}
+async function overview(){if(overviewBusy)return;overviewBusy=true;try{const d=await api('/api/messages');peers=d.peers||[];contacts();if(!requested&&typeof location!=='undefined'){requested=true;const id=new URL(location.href).searchParams.get('chat');if(id){const p=peers.find(p=>p.id===id);if(p)select(p);else $('#dmError').textContent='Диалог недоступен.'}}}catch(e){if(!panel.hidden)$('#dmError').textContent=e.message}finally{overviewBusy=false}}
 let lastTypingSent=0,typingIdle=null,typingPollBusy=false,typingExpiry=null;
 function stopTyping(){if(typingIdle!==null){clearTimeout(typingIdle);typingIdle=null}lastTypingSent=0;if(typingExpiry!==null){clearTimeout(typingExpiry);typingExpiry=null}$('#dmTyping').hidden=true;if(active)fetch('/api/messages/'+active.id+'/typing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({typing:false}),keepalive:true}).catch(()=>{})}
-async function refreshTyping(){if(!active||panel.hidden||document.hidden||typingPollBusy)return;const peer=active;typingPollBusy=true;try{const d=await api('/api/messages/'+peer.id+'/typing');if(active?.id!==peer.id||panel.hidden)return;if(typingExpiry!==null)clearTimeout(typingExpiry);$('#dmTyping').hidden=!d.typing;$('#dmTyping').textContent=d.typing?peer.name+' печатает…':'';if(d.typing)typingExpiry=setTimeout(()=>{$('#dmTyping').hidden=true},Math.max(0,d.expiresAt-Date.now()))}catch{if(active?.id===peer.id)$('#dmTyping').hidden=true}finally{typingPollBusy=false}}
+async function refreshTyping(){if(!active||panel.hidden||document.hidden||typingPollBusy)return;const peer=active;typingPollBusy=true;try{const d=await api('/api/messages/'+peer.id+'/typing');if(active?.id!==peer.id||panel.hidden)return;if(typingExpiry!==null)clearTimeout(typingExpiry);$('#dmTyping').hidden=!d.typing;$('#dmTyping').textContent=d.typing?(d.name||peer.name)+' печатает…':'';if(d.typing)typingExpiry=setTimeout(()=>{$('#dmTyping').hidden=true},Math.max(0,d.expiresAt-Date.now()))}catch{if(active?.id===peer.id)$('#dmTyping').hidden=true}finally{typingPollBusy=false}}
 $('#dmText').oninput=()=>{if(!active||panel.hidden||$('#dmText').disabled)return;if(!$('#dmText').value.trim()){stopTyping();return}const now=Date.now();if(!lastTypingSent||now-lastTypingSent>=2000){lastTypingSent=now;fetch('/api/messages/'+active.id+'/typing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({typing:true})}).catch(()=>{})}if(typingIdle!==null)clearTimeout(typingIdle);typingIdle=setTimeout(stopTyping,3500)};
 $('#dmText').onkeydown=e=>{if(e.key==='Escape'&&editingMessage){e.preventDefault();cancelMessageEdit();return;}if(e.key!=='Enter'||e.shiftKey||e.isComposing||e.keyCode===229)return;e.preventDefault();if(e.repeat||sending||$('#dmSend').disabled||!active||!$('#dmText').value.trim()&&!attachment)return;$('#dmForm').requestSubmit()};
 window.addEventListener('pagehide',stopTyping);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTyping();else refreshTyping()});if(typeof setInterval==='function')setInterval(refreshTyping,2000);
@@ -85,11 +155,17 @@ function cancelMessageEdit(force=false){if(!editingMessage||sending&&!force)retu
 function beginMessageEdit(message){if(sending||!message.mine||!active)return;stopTyping();if(!editingMessage)editDraft=$('#dmText').value;editingMessage={id:message.id,peer:active.id};$('#dmAttachLabel').hidden=true;$('#dmText').value=message.text;$('#dmEditContext').hidden=false;$('#dmSend').textContent='Сохранить';$('#dmError').textContent='';$('#dmText').focus()}
 $('#dmCancelEdit').onclick=()=>{cancelMessageEdit();$('#dmText').focus()};
 function remember(){if(active)drafts.set(active.id,editingMessage?editDraft:$('#dmText').value)}
-function select(peer){stopTyping();lastTypingSent=0;remember();cancelMessageEdit(true);active=peer;$('#dmClearImage').onclick();messages=[];hasOlder=false;$('#dmMessages').replaceChildren();$('#dmOlder').hidden=true;showChat(peer);$('#dmConversation').hidden=false;$('#dmBack').hidden=false;$('#dmTitle').textContent=peer.name;$('#dmTitle').href='/people/'+peer.id;$('#dmText').value=drafts.get(peer.id)||'';$('#dmText').disabled=false;$('#dmSend').disabled=false;$('#dmError').textContent='';loadMessages()}
-function renderMessages(force,older=false){const box=$('#dmMessages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90,oldHeight=box.scrollHeight,oldTop=box.scrollTop;box.replaceChildren();if(!messages.length)box.append(el('p','Начни разговор ♡'));for(const m of messages){const bubble=el('div');bubble.className='dm-bubble'+(m.mine?' mine':'');if(m.imageUrl){const image=el('img');image.className='dm-photo';image.src=m.imageUrl;image.alt='Фото';image.loading='lazy';image.onclick=()=>{const viewer=el('div');viewer.id='dmViewer';const full=el('img');full.src=m.imageUrl;full.alt='Фото';const close=el('button','×');close.type='button';const dismiss=()=>{viewer.remove();document.removeEventListener('keydown',escape)};const escape=e=>{if(e.key==='Escape')dismiss()};close.onclick=dismiss;viewer.onclick=e=>{if(e.target===viewer)dismiss()};document.addEventListener('keydown',escape);viewer.append(full,close);document.body.append(viewer);close.focus()};bubble.append(image)}const text=el('p');mentionText(text,m.text,m.mentions);bubble.append(text,el('time',new Date(m.created).toLocaleString('ru-RU')+(m.mine&&m.read?' · Прочитано':'')+(m.edited?' · изменено':'')));const remove=el('button','Удалить');remove.type='button';remove.className='dm-edit';remove.onclick=()=>deleteMessage(m);bubble.append(remove);if(m.mine){const edit=el('button','Редактировать');edit.type='button';edit.className='dm-edit';edit.onclick=()=>beginMessageEdit(m);bubble.append(edit)}box.append(bubble)}if(force||nearBottom)box.scrollTop=box.scrollHeight;else box.scrollTop=oldTop+(older?Math.max(0,box.scrollHeight-oldHeight):0);$('#dmOlder').hidden=!hasOlder}
-async function deleteMessage(m){if(sending||!active)return;const peer=active;const bubble=$('#dmMessages');const choice=el('div');const self=el('button','Только у меня');self.type='button';const both=el('button','У обоих');both.type='button';const cancel=el('button','Отмена');cancel.type='button';cancel.onclick=()=>choice.remove();async function remove(scope){try{await api('/api/messages/'+peer.id+'/'+m.id+'?scope='+scope,{method:'DELETE'});if(active?.id===peer.id){messages=messages.filter(x=>x.id!==m.id);if(editingMessage?.id===m.id)cancelMessageEdit(true);renderMessages(false)}overview()}catch(e){$('#dmError').textContent=e.message}finally{choice.remove()}}self.onclick=()=>remove('self');both.onclick=()=>remove('both');choice.append(self);if(m.mine)choice.append(both);choice.append(cancel);bubble.append(choice)}
-async function loadMessages(older=false){if(!active)return;const peer=active;if(loading)return;loading=true;const initial=!messages.length;try{const path='/api/messages/'+peer.id+(older&&messages.length?'?before='+encodeURIComponent(messages[0].id):'');const d=await api(path);if(active?.id!==peer.id)return;$('#dmText').disabled=false;$('#dmSend').disabled=sending;const merged=new Map(messages.map(m=>[m.id,m]));for(const m of d.items)merged.set(m.id,m);for(const id of d.removedIds||[])merged.delete(id);messages=[...merged.values()].sort((a,b)=>a.created-b.created||a.id.localeCompare(b.id));if(initial||older)hasOlder=!!d.nextBefore;renderMessages(initial,older);const ids=messages.filter(m=>!m.mine&&!m.read).map(m=>m.id);for(let i=0;i<ids.length;i+=20)await api('/api/messages/'+peer.id+'/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:ids.slice(i,i+20)})});if(ids.length&&active?.id===peer.id){for(const m of messages)if(!m.mine)m.read=true;overview()}}catch(e){if(active?.id===peer.id){$('#dmError').textContent=e.message;$('#dmText').disabled=true;$('#dmSend').disabled=true}}finally{loading=false;if(active&&active.id!==peer.id)loadMessages()}}
-$('#dmBack').onclick=()=>{stopTyping();remember();cancelMessageEdit(true);active=null;messages=[];$('#dmConversation').hidden=true;showChat(null);$('#dmBack').hidden=true;$('#dmTitle').textContent='Личные сообщения';$('#dmTitle').removeAttribute('href');$('#dmError').textContent='';overview()};$('#dmOlder').onclick=()=>loadMessages(true);
+function select(peer){stopTyping();lastTypingSent=0;remember();cancelMessageEdit(true);active=peer;$('#dmClearImage').onclick();messages=[];hasOlder=false;$('#dmMessages').replaceChildren();$('#dmOlder').hidden=true;showChat(peer);$('#dmConversation').hidden=false;$('#dmBack').hidden=false;$('#dmTitle').textContent=peer.name;$('#dmMembers').hidden=true;if(peer.group)$('#dmTitle').removeAttribute('href');else $('#dmTitle').href='/people/'+peer.id;$('#dmText').value=drafts.get(peer.id)||'';$('#dmText').disabled=false;$('#dmSend').disabled=false;$('#dmError').textContent='';loadMessages()}
+function renderMessages(force,older=false){const box=$('#dmMessages'),nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90,oldHeight=box.scrollHeight,oldTop=box.scrollTop;box.replaceChildren();if(!messages.length)box.append(el('p','Начни разговор ♡'));for(const m of messages){const bubble=el('div');bubble.className='dm-bubble'+(m.mine?' mine':'');if(active?.group)bubble.append(el('strong',m.mine?'Вы':m.author));if(m.imageUrl){const image=el('img');image.className='dm-photo';image.src=m.imageUrl;image.alt='Фото';image.loading='lazy';image.onclick=()=>{const viewer=el('div');viewer.id='dmViewer';const full=el('img');full.src=m.imageUrl;full.alt='Фото';const close=el('button','×');close.type='button';const dismiss=()=>{viewer.remove();document.removeEventListener('keydown',escape)};const escape=e=>{if(e.key==='Escape')dismiss()};close.onclick=dismiss;viewer.onclick=e=>{if(e.target===viewer)dismiss()};document.addEventListener('keydown',escape);viewer.append(full,close);document.body.append(viewer);close.focus()};bubble.append(image)}const text=el('p');mentionText(text,m.text,m.mentions);bubble.append(text,el('time',new Date(m.created).toLocaleString('ru-RU')+(m.mine&&m.read?' · Прочитано':'')+(m.edited?' · изменено':'')));const remove=el('button','Удалить');remove.type='button';remove.className='dm-edit';remove.onclick=()=>deleteMessage(m);bubble.append(remove);if(m.mine){const edit=el('button','Редактировать');edit.type='button';edit.className='dm-edit';edit.onclick=()=>beginMessageEdit(m);bubble.append(edit)}box.append(bubble)}if(force||nearBottom)box.scrollTop=box.scrollHeight;else box.scrollTop=oldTop+(older?Math.max(0,box.scrollHeight-oldHeight):0);$('#dmOlder').hidden=!hasOlder}
+async function deleteMessage(m){if(sending||!active)return;const peer=active;const bubble=$('#dmMessages');const choice=el('div');const self=el('button','Только у меня');self.type='button';const both=el('button',peer.group?'У всех':'У обоих');both.type='button';const cancel=el('button','Отмена');cancel.type='button';cancel.onclick=()=>choice.remove();async function remove(scope){try{await api('/api/messages/'+peer.id+'/'+m.id+'?scope='+scope,{method:'DELETE'});if(active?.id===peer.id){messages=messages.filter(x=>x.id!==m.id);if(editingMessage?.id===m.id)cancelMessageEdit(true);renderMessages(false)}overview()}catch(e){$('#dmError').textContent=e.message}finally{choice.remove()}}self.onclick=()=>remove('self');both.onclick=()=>remove('both');choice.append(self);if(m.mine)choice.append(both);choice.append(cancel);bubble.append(choice)}
+async function loadMessages(older=false){if(!active)return;const peer=active;if(loading)return;loading=true;const initial=!messages.length;try{const path='/api/messages/'+peer.id+(older&&messages.length?'?before='+encodeURIComponent(messages[0].id):'');const d=await api(path);if(active?.id!==peer.id)return;
+ if(peer.group){
+  active.members=d.peer.members;
+  $('#dmMembers').hidden=false;
+  $('#dmMembers').textContent='Участники · '+active.members.length;
+ }
+ $('#dmText').disabled=false;$('#dmSend').disabled=sending;const merged=new Map(messages.map(m=>[m.id,m]));for(const m of d.items)merged.set(m.id,m);for(const id of d.removedIds||[])merged.delete(id);messages=[...merged.values()].sort((a,b)=>a.created-b.created||a.id.localeCompare(b.id));if(initial||older)hasOlder=!!d.nextBefore;renderMessages(initial,older);const ids=messages.filter(m=>!m.mine&&!m.read).map(m=>m.id);for(let i=0;i<ids.length;i+=20)await api('/api/messages/'+peer.id+'/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:ids.slice(i,i+20)})});if(ids.length&&active?.id===peer.id){for(const m of messages)if(!m.mine)m.read=true;overview()}}catch(e){if(active?.id===peer.id){$('#dmError').textContent=e.message;$('#dmText').disabled=true;$('#dmSend').disabled=true}}finally{loading=false;if(active&&active.id!==peer.id)loadMessages()}}
+$('#dmBack').onclick=()=>{stopTyping();remember();cancelMessageEdit(true);active=null;$('#dmMembers').hidden=true;messages=[];$('#dmConversation').hidden=true;showChat(null);$('#dmBack').hidden=true;$('#dmTitle').textContent='Личные сообщения';$('#dmTitle').removeAttribute('href');$('#dmError').textContent='';overview()};$('#dmOlder').onclick=()=>loadMessages(true);
 $('#dmForm').onsubmit=async e=>{e.preventDefault();if(!active||sending)return;const peer=active,text=$('#dmText').value,editId=editingMessage?.peer===peer.id?editingMessage.id:null;stopTyping();sending=true;$('#dmSend').disabled=true;$('#dmCancelEdit').disabled=true;$('#dmError').textContent='';try{let body=JSON.stringify({text}),headers={'Content-Type':'application/json'};if(!editId&&attachment){body=new FormData();body.set('text',text);body.set('image',attachment);headers={}}const result=await api('/api/messages/'+peer.id+(editId?'/'+editId:''),{method:editId?'PATCH':'POST',headers,body});if(editId){if(active?.id===peer.id&&result.item)messages=messages.map(m=>m.id===editId?result.item:m);if(active?.id===peer.id&&editingMessage?.id===editId){cancelMessageEdit(true);drafts.set(peer.id,$('#dmText').value)}}else{drafts.delete(peer.id);if(active?.id===peer.id){$('#dmText').value='';$('#dmClearImage').onclick()}}if(active?.id===peer.id)await loadMessages();overview()}catch(e){if(active?.id===peer.id)$('#dmError').textContent=e.message}finally{sending=false;$('#dmCancelEdit').disabled=false;if(active)$('#dmSend').disabled=false}};
 window.addEventListener('focus',()=>{overview();if(!panel.hidden&&active)loadMessages()});let tick=0;if(typeof setInterval==='function')setInterval(()=>{if(document.hidden)return;if(++tick%3===0)overview();if(!panel.hidden&&active)loadMessages()},5000);overview();
 })();`;
@@ -109,6 +185,20 @@ aside{border-right:1px solid var(--border)}
 .dm-top a[href="/friends"]{margin-left:auto;font-size:14px}
 #dmTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dmSearch{margin:14px;padding:11px 16px;border:1px solid var(--border);border-radius:24px}
+#dmPanel #dmNewGroup{margin:0 12px 10px;background:var(--surface2);font-weight:600}
+#dmPanel #dmMembers{margin-left:auto;font-size:13px;white-space:nowrap;padding:6px;flex-shrink:0}
+#dmPanel dialog{width:min(410px,94vw);max-height:92dvh;border:1px solid var(--border);border-radius:24px;padding:22px;background:var(--surface);color:var(--text)}
+#dmPanel dialog::backdrop{background:#21162d88}
+#dmPanel dialog h2{margin:0 0 16px;font-size:21px}
+#groupName{display:block;width:100%;margin:6px 0 10px;border:1px solid var(--border);padding:11px;border-radius:14px}
+#dmPanel .people{max-height:38dvh;overflow:auto;margin-top:12px;overflow-wrap:anywhere}
+#dmPanel .people>*{display:flex;gap:12px;align-items:center;padding:11px 6px;border-bottom:1px solid var(--border);cursor:pointer}
+#dmPanel .people input{width:19px;height:19px;flex:none;accent-color:var(--accent)}
+#dmPanel dialog footer{display:flex;justify-content:space-between;gap:8px}
+#dmPanel #groupCreate,#dmPanel #memberClose{background:var(--accent);color:var(--accent-text)}
+#dmPanel button:disabled{opacity:.55}
+#groupError,#leaveError,#dmPanel #groupLeave{color:var(--error)}
+#dmMessages .dm-bubble strong{display:block;font-size:13px;overflow-wrap:anywhere}
 #dmContacts{overflow:auto;padding:0 10px 12px}
 #dmContacts button{display:grid;width:100%;text-align:left;grid-template-columns:46px minmax(0,1fr);column-gap:12px;padding:14px;border-radius:16px}
 #dmContacts span img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;background:var(--surface2)}
