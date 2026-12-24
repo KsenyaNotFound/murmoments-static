@@ -50,12 +50,28 @@ function showChat(peer){
  contacts();
 }
 $('#dmSearch').oninput=contacts;
+const avatars=new Map();
+function contactAvatar(peer){
+ const circle=el('span',Array.from(peer.name)[0]||'♡');
+ if(!peer.avatarUrl)return circle;
+ let image=avatars.get(peer.id);
+ if(!image||image.getAttribute('src')!==peer.avatarUrl){
+  image=el('img');
+  image.alt='';
+  image.loading='lazy';
+  image.onerror=()=>{image.remove();avatars.delete(peer.id)};
+  avatars.set(peer.id,image);
+  image.src=peer.avatarUrl;
+ }
+ circle.append(image);
+ return circle;
+}
 function contacts(){const list=$('#dmContacts');list.replaceChildren();if(!peers.length)list.append(el('p','Добавь человека в друзья, чтобы начать переписку ♡'));const query=$('#dmSearch').value.trim().toLowerCase();
 for(const p of peers){
  if(!(p.name+' @'+p.handle).toLowerCase().includes(query))continue;
  const b=el('button');
  b.setAttribute('aria-current',String(p.id===active?.id));
- b.append(el('span',Array.from(p.name)[0]||'♡'));b.type='button';b.append(el('strong',p.name+(p.unread?' · '+p.unread:'')),el('small',p.lastText||'@'+p.handle));b.onclick=()=>{if(active?.id!==p.id)select(p)};list.append(b)}
+ b.append(contactAvatar(p));b.type='button';b.append(el('strong',p.name+(p.unread?' · '+p.unread:'')),el('small',p.lastText||'@'+p.handle));b.onclick=()=>{if(active?.id!==p.id)select(p)};list.append(b)}
  if(peers.length&&!list.children.length)list.append(el('p','Диалоги не найдены'));
 }
 async function overview(){if(overviewBusy)return;overviewBusy=true;try{const d=await api('/api/messages');peers=d.peers||[];contacts();if(!requested&&typeof location!=='undefined'){requested=true;const id=new URL(location.href).searchParams.get('chat');if(id){const p=peers.find(p=>p.id===id);if(p)select(p);else $('#dmError').textContent='Написать можно только подтверждённому другу.'}}}catch(e){if(!panel.hidden)$('#dmError').textContent=e.message}finally{overviewBusy=false}}
@@ -95,7 +111,8 @@ aside{border-right:1px solid var(--border)}
 #dmSearch{margin:14px;padding:11px 16px;border:1px solid var(--border);border-radius:24px}
 #dmContacts{overflow:auto;padding:0 10px 12px}
 #dmContacts button{display:grid;width:100%;text-align:left;grid-template-columns:46px minmax(0,1fr);column-gap:12px;padding:14px;border-radius:16px}
-#dmContacts span{grid-row:span 2;display:grid;place-items:center;background:var(--surface2);color:var(--accent);border-radius:50%;height:46px;font-weight:bold;font-size:20px}
+#dmContacts span img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;background:var(--surface2)}
+#dmContacts span{position:relative;grid-row:span 2;display:grid;place-items:center;background:var(--surface2);color:var(--accent);border-radius:50%;height:46px;font-weight:bold;font-size:20px}
 #dmContacts strong,#dmContacts small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #dmPanel #dmContacts button:hover{background:var(--field)}
 #dmPanel #dmContacts button[aria-current=true] strong,#dmPanel #dmContacts button[aria-current=true],#dmPanel #dmContacts button[aria-current=true] small{background:var(--accent);color:var(--accent-text)}
